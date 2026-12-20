@@ -1,0 +1,174 @@
+name: Deploy to AWS ECS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Existing image tag to redeploy for rollback; leave blank to build this commit.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: jobtrack-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Run CI before deployment
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  deploy:
+    name: Build and deploy JobTrack
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      APP_DOMAIN: ${{ vars.APP_DOMAIN }}
+      ECS_CLUSTER: jobtrack-prod
+      BACKEND_SERVICE: jobtrack-prod-backend
+      FRONTEND_SERVICE: jobtrack-prod-frontend
+      BACKEND_REPOSITORY: jobtrack-prod-backend
+      FRONTEND_REPOSITORY: jobtrack-prod-frontend
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Configure AWS credentials using GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: jobtrack-${{ github.run_id }}
+
+      - name: Sign in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Select image tag
+        id: tag
+        shell: bash
+        env:
+          REQUESTED_IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          if [[ -n "$REQUESTED_IMAGE_TAG" ]]; then
+            if [[ ! "$REQUESTED_IMAGE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+              echo "Invalid ECR image tag" >&2
+              exit 1
+            fi
+            echo "value=$REQUESTED_IMAGE_TAG" >> "$GITHUB_OUTPUT"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check for previously published immutable images
+        id: image-check
+        shell: bash
+        env:
+          IMAGE_TAG: ${{ steps.tag.outputs.value }}
+        run: |
+          if aws ecr describe-images --repository-name "$BACKEND_REPOSITORY" --image-ids imageTag="$IMAGE_TAG" >/dev/null 2>&1; then
+            echo "backend_exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "backend_exists=false" >> "$GITHUB_OUTPUT"
+          fi
+          if aws ecr describe-images --repository-name "$FRONTEND_REPOSITORY" --image-ids imageTag="$IMAGE_TAG" >/dev/null 2>&1; then
+            echo "frontend_exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "frontend_exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Docker Buildx
+        if: steps.tag.outputs.build == 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push backend
+        if: steps.tag.outputs.build == 'true' && steps.image-check.outputs.backend_exists == 'false'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.BACKEND_REPOSITORY }}:${{ steps.tag.outputs.value }}
+
+      - name: Build and push frontend
+        if: steps.tag.outputs.build == 'true' && steps.image-check.outputs.frontend_exists == 'false'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.FRONTEND_REPOSITORY }}:${{ steps.tag.outputs.value }}
+          build-args: |
+            VITE_API_BASE_URL=https://${{ env.APP_DOMAIN }}
+
+      - name: Confirm selected images exist
+        shell: bash
+        run: |
+          aws ecr describe-images --repository-name "$BACKEND_REPOSITORY" --image-ids imageTag="${{ steps.tag.outputs.value }}" >/dev/null
+          aws ecr describe-images --repository-name "$FRONTEND_REPOSITORY" --image-ids imageTag="${{ steps.tag.outputs.value }}" >/dev/null
+
+      - name: Read current backend task definition
+        shell: bash
+        run: |
+          task_definition=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$BACKEND_SERVICE" --query 'services[0].taskDefinition' --output text)
+          aws ecs describe-task-definition --task-definition "$task_definition" --query taskDefinition --output json > backend-task-definition.json
+
+      - name: Render backend task definition
+        id: backend-task
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: backend-task-definition.json
+          container-name: backend
+          image: ${{ steps.ecr.outputs.registry }}/${{ env.BACKEND_REPOSITORY }}:${{ steps.tag.outputs.value }}
+
+      - name: Deploy backend and run Flyway migrations
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.backend-task.outputs.task-definition }}
+          service: ${{ env.BACKEND_SERVICE }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          wait-for-service-stability: true
+
+      - name: Ensure backend service is running
+        run: |
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$BACKEND_SERVICE" --desired-count 1 >/dev/null
+          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$BACKEND_SERVICE"
+
+      - name: Read current frontend task definition
+        shell: bash
+        run: |
+          task_definition=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$FRONTEND_SERVICE" --query 'services[0].taskDefinition' --output text)
+          aws ecs describe-task-definition --task-definition "$task_definition" --query taskDefinition --output json > frontend-task-definition.json
+
+      - name: Render frontend task definition
+        id: frontend-task
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: frontend-task-definition.json
+          container-name: frontend
+          image: ${{ steps.ecr.outputs.registry }}/${{ env.FRONTEND_REPOSITORY }}:${{ steps.tag.outputs.value }}
+
+      - name: Deploy frontend
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.frontend-task.outputs.task-definition }}
+          service: ${{ env.FRONTEND_SERVICE }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          wait-for-service-stability: true
+
+      - name: Ensure frontend service is running
+        run: |
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$FRONTEND_SERVICE" --desired-count 1 >/dev/null
+          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$FRONTEND_SERVICE"
+
+      - name: Report deployed app
+        run: echo "JobTrack deployment is healthy at https://${APP_DOMAIN}"

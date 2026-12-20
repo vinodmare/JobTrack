@@ -1,0 +1,7 @@
+# Dev profile: also loads the demo seed (demo@jobtrack.dev / Password123!).
+# The legacy V100 seed may already be recorded in a local volume, while newer
+# application migrations use V3-V11. Allow those pending migrations to catch up.
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/seed
+    out-of-order: true

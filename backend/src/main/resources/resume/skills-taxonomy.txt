@@ -1,0 +1,40 @@
+Java
+Spring Boot
+Spring Security
+Hibernate
+JPA
+REST
+Microservices
+JUnit
+Mockito
+Testcontainers
+Maven
+Gradle
+MySQL
+PostgreSQL
+SQL
+Redis
+Kafka
+Docker
+Kubernetes
+AWS
+Azure
+Terraform
+Git
+GitHub Actions
+CI/CD
+Linux
+Python
+JavaScript
+TypeScript
+React
+Angular
+Node.js
+HTML
+CSS
+C++
+C#
+Go
+Agile
+Scrum
+System Design

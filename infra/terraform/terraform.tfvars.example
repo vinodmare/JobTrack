@@ -1,0 +1,17 @@
+aws_region        = "ap-south-1"
+project_name      = "jobtrack"
+environment       = "prod"
+github_repository = "YOUR_GITHUB_OWNER/YOUR_REPOSITORY"
+domain_name       = "jobs.your-domain.example"
+acm_certificate_arn = "arn:aws:acm:ap-south-1:123456789012:certificate/replace-with-issued-certificate-id"
+# Optional. If set, Terraform creates an A alias record. Otherwise create this DNS alias manually.
+# route53_zone_id = "Z0123456789EXAMPLE"
+
+# Bootstrap with no running tasks. The GitHub deploy workflow scales the services to one after publishing images.
+service_desired_count = 0
+image_tag             = "bootstrap"
+
+# Review these sizes and current regional prices before applying.
+database_instance_class = "db.t4g.small"
+database_allocated_storage_gb = 20
+redis_node_type = "cache.t4g.micro"

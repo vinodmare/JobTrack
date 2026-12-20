@@ -1,0 +1,136 @@
+name: jobtrack
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-jobtrack_redis_dev_password}
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--requirepass", "${REDIS_PASSWORD:-jobtrack_redis_dev_password}"]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$REDIS_PASSWORD\" ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-jobtrack}
+      MYSQL_USER: ${MYSQL_USER:-jobtrack}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-jobtrack_dev_password}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_dev_password}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
+    ports:
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-jobtrack}
+      DB_USERNAME: ${MYSQL_USER:-jobtrack}
+      DB_PASSWORD: ${MYSQL_PASSWORD:-jobtrack_dev_password}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-secret-change-me-0123456789abcdef}
+      JWT_ACCESS_TTL_MINUTES: ${JWT_ACCESS_TTL_MINUTES:-15}
+      JWT_REFRESH_TTL_DAYS: ${JWT_REFRESH_TTL_DAYS:-7}
+      LOGIN_MAX_ATTEMPTS: ${LOGIN_MAX_ATTEMPTS:-5}
+      LOGIN_WINDOW_MINUTES: ${LOGIN_WINDOW_MINUTES:-15}
+      RESUME_STORAGE_PATH: ${RESUME_STORAGE_PATH:-/data/resumes}
+      RESUME_MAX_SIZE_BYTES: ${RESUME_MAX_SIZE_BYTES:-5242880}
+      AI_PROVIDER: ${AI_PROVIDER:-local}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-5.4-mini}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
+      AI_MODEL: ${AI_MODEL:-gpt-5.4-mini}
+      AI_CONNECT_TIMEOUT_SECONDS: ${AI_CONNECT_TIMEOUT_SECONDS:-10}
+      AI_READ_TIMEOUT_SECONDS: ${AI_READ_TIMEOUT_SECONDS:-120}
+      AI_ANALYSIS_PER_MINUTE: ${AI_ANALYSIS_PER_MINUTE:-3}
+      AI_ANALYSIS_PER_DAY: ${AI_ANALYSIS_PER_DAY:-10}
+      JOB_DISCOVERY_ENABLED: ${JOB_DISCOVERY_ENABLED:-false}
+      JOB_DISCOVERY_PAGE_SIZE: ${JOB_DISCOVERY_PAGE_SIZE:-50}
+      JOB_DISCOVERY_INITIAL_DELAY_MS: ${JOB_DISCOVERY_INITIAL_DELAY_MS:-120000}
+      JOB_DISCOVERY_REFRESH_DELAY_MS: ${JOB_DISCOVERY_REFRESH_DELAY_MS:-21600000}
+      ARBEITNOW_ENABLED: ${ARBEITNOW_ENABLED:-false}
+      ADZUNA_ENABLED: ${ADZUNA_ENABLED:-false}
+      ADZUNA_APP_ID: ${ADZUNA_APP_ID:-}
+      ADZUNA_APP_KEY: ${ADZUNA_APP_KEY:-}
+      ADZUNA_COUNTRY: ${ADZUNA_COUNTRY:-gb}
+      RAPIDAPI_KEY: ${RAPIDAPI_KEY:-}
+      RAPIDAPI_HOST: ${RAPIDAPI_HOST:-jsearch.p.rapidapi.com}
+      JSEARCH_COUNTRY: ${JSEARCH_COUNTRY:-in}
+      JSEARCH_MONTHLY_REQUEST_BUDGET: ${JSEARCH_MONTHLY_REQUEST_BUDGET:-180}
+      JSEARCH_DISCOVERY_ENABLED: ${JSEARCH_DISCOVERY_ENABLED:-false}
+      JSEARCH_DISCOVERY_LOCATION: ${JSEARCH_DISCOVERY_LOCATION:-Bengaluru, Karnataka, India}
+      JSEARCH_DISCOVERY_COUNTRY: ${JSEARCH_DISCOVERY_COUNTRY:-in}
+      JSEARCH_DISCOVERY_TERMS: ${JSEARCH_DISCOVERY_TERMS:-Java Developer,Java Backend Developer,Java Full Stack Developer,Spring Boot Developer,Software Engineer,Junior Software Developer,Graduate Engineer Trainee,Associate Software Engineer,Python Developer,SQL Developer}
+      JSEARCH_DISCOVERY_QUERIES_PER_RUN: ${JSEARCH_DISCOVERY_QUERIES_PER_RUN:-1}
+      MATCHING_INITIAL_DELAY_MS: ${MATCHING_INITIAL_DELAY_MS:-60000}
+      MATCHING_REFRESH_DELAY_MS: ${MATCHING_REFRESH_DELAY_MS:-900000}
+      MAIL_ENABLED: ${MAIL_ENABLED:-false}
+      MAIL_HOST: ${MAIL_HOST:-localhost}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-false}
+      MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:-false}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@jobtrack.local}
+      MAIL_POLL_MS: ${MAIL_POLL_MS:-5000}
+      MAIL_INITIAL_DELAY_MS: ${MAIL_INITIAL_DELAY_MS:-10000}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3000}
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8080}
+      GMAIL_ENABLED: ${GMAIL_ENABLED:-false}
+      GMAIL_CLIENT_ID: ${GMAIL_CLIENT_ID:-}
+      GMAIL_CLIENT_SECRET: ${GMAIL_CLIENT_SECRET:-}
+      GMAIL_REDIRECT_URI: ${GMAIL_REDIRECT_URI:-http://localhost:8080/api/email/gmail/callback}
+      GMAIL_TOKEN_ENCRYPTION_KEY: ${GMAIL_TOKEN_ENCRYPTION_KEY:-}
+      GMAIL_SYNC_INITIAL_DELAY_MS: ${GMAIL_SYNC_INITIAL_DELAY_MS:-300000}
+      GMAIL_SYNC_DELAY_MS: ${GMAIL_SYNC_DELAY_MS:-1800000}
+      REDIS_CACHE_ENABLED: ${REDIS_CACHE_ENABLED:-true}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-jobtrack_redis_dev_password}
+      REDIS_SSL_ENABLED: ${REDIS_SSL_ENABLED:-false}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    volumes:
+      - resume_data:/data/resumes
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8080}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+
+volumes:
+  mysql_data:
+  resume_data:

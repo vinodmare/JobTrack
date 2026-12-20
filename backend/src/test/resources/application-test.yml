@@ -1,0 +1,4 @@
+# Test fixture only. This value is not a real secret and is accepted only because the "test" profile is active.
+app:
+  jwt:
+    secret: dev-only-test-fixture-secret-0123456789abcdef-xyz
