@@ -420,7 +420,7 @@ describe('full user journey', () => {
     await user.click(screen.getByRole('link', { name: 'Resumes' }));
     await user.upload(screen.getByLabelText('Choose a PDF or DOCX resume'), new File(['%PDF analysis'], 'analysis-resume.pdf', { type: 'application/pdf' }));
     await screen.findByRole('heading', { name: 'analysis-resume.pdf' });
-    await user.click(screen.getByRole('link', { name: 'Analyze with AI' }));
+    await user.click(screen.getByRole('link', { name: 'Analyze resume' }));
     await screen.findByRole('heading', { name: 'Resume analysis' });
     await user.type(screen.getByLabelText('Target role (optional)'), 'Backend Engineer');
     await user.type(screen.getByLabelText('Job description (optional)'), 'Build reliable Java services with Docker.');

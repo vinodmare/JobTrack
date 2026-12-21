@@ -1,6 +1,8 @@
 package com.jobtrack;
 
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.hasItems;
+import static org.hamcrest.Matchers.greaterThan;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -26,12 +28,13 @@ class ResumeAnalysisIT extends AbstractIntegrationTest {
         String first = mockMvc.perform(post("/api/resumes/" + resumeId + "/analysis")
                         .header("Authorization", token).contentType(MediaType.APPLICATION_JSON).content(request))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.overallScore").value(0))
-                .andExpect(jsonPath("$.summary").value(org.hamcrest.Matchers.containsString("DEMO ONLY")))
+                .andExpect(jsonPath("$.overallScore").value(greaterThan(0)))
+                .andExpect(jsonPath("$.summary").value(org.hamcrest.Matchers.containsString("Local text review recognized")))
+                .andExpect(jsonPath("$.skillsDetected", hasItems("Java", "Spring Boot", "SQL", "Docker")))
                 .andExpect(jsonPath("$.targetRole").value("Backend Engineer"))
-                .andExpect(jsonPath("$.model").value("jobtrack-fake-v1"))
-                .andExpect(jsonPath("$.promptVersion").value("resume-analysis-v2"))
-                .andExpect(jsonPath("$.suggestions", hasSize(0)))
+                .andExpect(jsonPath("$.model").value("jobtrack-local-v1"))
+                .andExpect(jsonPath("$.promptVersion").value("resume-local-v1"))
+                .andExpect(jsonPath("$.suggestions", hasSize(1)))
                 .andReturn().getResponse().getContentAsString();
         long analysisId = objectMapper.readTree(first).get("id").asLong();
 
